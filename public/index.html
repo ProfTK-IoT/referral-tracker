@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Referral Tracker</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+
+    h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .subtitle { color: #94a3b8; font-size: 0.9rem; margin-bottom: 2rem; }
+
+    .card {
+      background: #1e2130;
+      border: 1px solid #2d3148;
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .card h2 { font-size: 1rem; font-weight: 600; margin-bottom: 1rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    .form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+    input, select {
+      background: #0f1117;
+      border: 1px solid #2d3148;
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.9rem;
+      flex: 1;
+      min-width: 140px;
+    }
+    input:focus { outline: none; border-color: #6366f1; }
+
+    button {
+      padding: 0.5rem 1.25rem;
+      border-radius: 8px;
+      border: none;
+      font-size: 0.9rem;
+      cursor: pointer;
+      font-weight: 500;
+      transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.85; }
+    .btn-primary { background: #6366f1; color: #fff; }
+    .btn-danger  { background: #ef4444; color: #fff; padding: 0.35rem 0.75rem; font-size: 0.8rem; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th { text-align: left; padding: 0.6rem 0.75rem; color: #64748b; font-weight: 500; border-bottom: 1px solid #2d3148; }
+    td { padding: 0.75rem; border-bottom: 1px solid #1a1f2e; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #252840; }
+
+    .badge {
+      display: inline-block;
+      background: #6366f120;
+      color: #818cf8;
+      border-radius: 999px;
+      padding: 0.2rem 0.65rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .link-cell { display: flex; align-items: center; gap: 0.5rem; }
+    .copy-btn {
+      background: #2d3148;
+      color: #94a3b8;
+      border: none;
+      border-radius: 6px;
+      padding: 0.25rem 0.5rem;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #363c5a; color: #e2e8f0; }
+
+    .secret-row { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+    .secret-row label { color: #94a3b8; font-size: 0.85rem; white-space: nowrap; }
+    .secret-row input { max-width: 280px; }
+
+    .empty { text-align: center; padding: 2rem; color: #4a5568; }
+
+    #toast {
+      position: fixed;
+      bottom: 1.5rem;
+      right: 1.5rem;
+      background: #22c55e;
+      color: #fff;
+      padding: 0.65rem 1.2rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      opacity: 0;
+      transition: opacity 0.2s;
+      pointer-events: none;
+    }
+    #toast.show { opacity: 1; }
+    #toast.error { background: #ef4444; }
+  </style>
+</head>
+<body>
+
+<h1>Referral Tracker</h1>
+<p class="subtitle">Track clicks across all your referral links.</p>
+
+<!-- Admin secret -->
+<div class="card">
+  <h2>Admin Settings</h2>
+  <div class="secret-row">
+    <label>Admin Secret Key</label>
+    <input type="password" id="adminSecret" placeholder="Your ADMIN_SECRET value" />
+  </div>
+</div>
+
+<!-- Create new code -->
+<div class="card">
+  <h2>Create Referral Link</h2>
+  <div class="form-row">
+    <input type="text" id="newCode" placeholder="code (e.g. john, twitter)" />
+    <input type="url" id="newUrl" placeholder="Destination URL (https://...)" />
+    <input type="text" id="newName" placeholder="Label (optional)" />
+    <button class="btn-primary" onclick="createCode()">Create</button>
+  </div>
+</div>
+
+<!-- Stats table -->
+<div class="card">
+  <h2>Referral Links <span id="refreshBtn" style="float:right; cursor:pointer; color:#6366f1; font-size:0.85rem; text-transform:none; font-weight:400;" onclick="loadStats()">↻ Refresh</span></h2>
+  <div id="tableWrap">
+    <p class="empty">Loading...</p>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  const BASE = window.location.origin;
+
+  function secret() {
+    return document.getElementById("adminSecret").value.trim();
+  }
+
+  function toast(msg, isError = false) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = "show" + (isError ? " error" : "");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.className = "", 3000);
+  }
+
+  async function loadStats() {
+    document.getElementById("tableWrap").innerHTML = '<p class="empty">Loading...</p>';
+    const res = await fetch(`${BASE}/api/stats`);
+    const data = await res.json();
+    renderTable(data.codes || []);
+  }
+
+  function renderTable(codes) {
+    if (!codes.length) {
+      document.getElementById("tableWrap").innerHTML = '<p class="empty">No referral links yet. Create one above.</p>';
+      return;
+    }
+
+    const rows = codes.map(c => {
+      const link = `${BASE}/r/${c.code}`;
+      return `<tr>
+        <td><strong>${escHtml(c.code)}</strong>${c.name ? `<br><span style="color:#64748b;font-size:0.8rem">${escHtml(c.name)}</span>` : ""}</td>
+        <td style="max-width:220px;word-break:break-all;color:#94a3b8;font-size:0.82rem">${escHtml(c.destination_url)}</td>
+        <td>
+          <div class="link-cell">
+            <span style="font-size:0.82rem;color:#818cf8">/r/${escHtml(c.code)}</span>
+            <button class="copy-btn" onclick="copy('${link}')">Copy</button>
+          </div>
+        </td>
+        <td><span class="badge">${c.total_clicks}</span></td>
+        <td style="color:#64748b;font-size:0.8rem">${new Date(c.created_at * 1000).toLocaleDateString()}</td>
+        <td><button class="btn-danger" onclick="deleteCode('${escHtml(c.code)}')">Delete</button></td>
+      </tr>`;
+    }).join("");
+
+    document.getElementById("tableWrap").innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Destination</th>
+            <th>Referral Link</th>
+            <th>Clicks</th>
+            <th>Created</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  async function createCode() {
+    const code = document.getElementById("newCode").value.trim();
+    const url  = document.getElementById("newUrl").value.trim();
+    const name = document.getElementById("newName").value.trim();
+
+    if (!code || !url) { toast("Code and URL are required.", true); return; }
+
+    const res = await fetch(`${BASE}/api/codes`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Secret": secret(),
+      },
+      body: JSON.stringify({ code, destination_url: url, name }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) { toast(data.error || "Error creating code.", true); return; }
+
+    toast(`Created /r/${data.code}`);
+    document.getElementById("newCode").value = "";
+    document.getElementById("newUrl").value  = "";
+    document.getElementById("newName").value = "";
+    loadStats();
+  }
+
+  async function deleteCode(code) {
+    if (!confirm(`Delete referral code "${code}" and all its click history?`)) return;
+
+    const res = await fetch(`${BASE}/api/codes?code=${encodeURIComponent(code)}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Secret": secret() },
+    });
+
+    const data = await res.json();
+    if (!res.ok) { toast(data.error || "Error deleting code.", true); return; }
+    toast(`Deleted "${code}"`);
+    loadStats();
+  }
+
+  function copy(text) {
+    navigator.clipboard.writeText(text).then(() => toast("Copied!"));
+  }
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  loadStats();
+</script>
+</body>
+</html>
